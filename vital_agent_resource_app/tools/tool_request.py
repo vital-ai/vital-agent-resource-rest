@@ -8,19 +8,19 @@ from vital_agent_resource_app.tools.place_search.models import PlaceSearchInput
 from vital_agent_resource_app.tools.weather.models import WeatherInput
 from vital_agent_resource_app.tools.web_search.models import WebSearchInput
 from vital_agent_resource_app.tools.serper_web_search.models import SerperWebSearchInput
-from vital_agent_resource_app.tools.github.issue_models import (
+from vital_agent_resource_tools.github.issue_models import (
     GitHubIssueToolInput, GITHUB_ISSUE_OPERATION_MODELS
 )
-from vital_agent_resource_app.tools.github.pr_models import (
+from vital_agent_resource_tools.github.pr_models import (
     GitHubPRToolInput, GITHUB_PR_OPERATION_MODELS
 )
-from vital_agent_resource_app.tools.github.actions_models import (
+from vital_agent_resource_tools.github.actions_models import (
     GitHubActionsToolInput, GITHUB_ACTIONS_OPERATION_MODELS
 )
-from vital_agent_resource_app.tools.github.repo_models import (
+from vital_agent_resource_tools.github.repo_models import (
     GitHubRepoToolInput, GITHUB_REPO_OPERATION_MODELS
 )
-from vital_agent_resource_app.tools.github.code_models import (
+from vital_agent_resource_tools.github.code_models import (
     GitHubCodeToolInput, GITHUB_CODE_OPERATION_MODELS
 )
 from vital_agent_resource_app.tools.send_email.models import EmailInput

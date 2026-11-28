@@ -2,7 +2,7 @@ import logging
 import re
 from typing import Any, Callable, Optional, Set
 
-from githubkit import GitHub, TokenAuthStrategy
+from githubkit import AppInstallationAuthStrategy, GitHub, TokenAuthStrategy
 from githubkit.exception import (
     RequestFailed, RequestTimeout, GitHubException,
     PrimaryRateLimitExceeded, SecondaryRateLimitExceeded,
@@ -77,15 +77,31 @@ class GitHubClient:
         config = config or {}
         self.config = config
 
+        # Two ways to authenticate: a token (a PAT), or a GitHub App's installation, which
+        # githubkit turns into installation tokens and refreshes before their hour runs
+        # out. An App is preferred: its permissions are its own, and what it writes is
+        # attributed to <app>[bot] rather than to a person.
         pat = config.get('pat') or config.get('token')
-        self.available = bool(pat)
+        app_id = config.get('app_id')
+        installation_id = config.get('installation_id')
+        private_key = config.get('app_private_key') or config.get('private_key')
+        self.auth_mode: Optional[str] = None
+        if app_id and installation_id and private_key:
+            self.auth_mode = 'app'
+        elif pat:
+            self.auth_mode = 'token'
+        self.available = self.auth_mode is not None
 
-        # Missing credentials must not take the service down at import time --
+        # The caller's environment name (PROD, TEST, DEV, ...), for the idempotency
+        # namespace. The library reads no environment variables; None means DEV.
+        self.env: Optional[str] = config.get('env') or None
+
+        # Missing credentials must not take the caller down at import time --
         # log it and fail per-request instead.
         if not self.available:
             logger.warning(
-                "GitHub tools: no PAT configured (expected {ENV}__TOOL__GITHUB__PAT). "
-                "GitHub tools will return a configuration error for every request."
+                "GitHub tools: no credentials configured (a token, or app_id, installation_id "
+                "and app_private_key). GitHub tools will return a configuration error for every request."
             )
 
         self.base_url = config.get('api_base_url') or None
@@ -121,8 +137,10 @@ class GitHubClient:
             config.get('idempotency_pending_grace') or max(10, self.idempotency_pending_ttl // 2))
 
         if self.available:
+            identity = (f"app {app_id}, installation {installation_id}" if self.auth_mode == 'app'
+                        else f"token ...{str(pat)[-4:]}")
             logger.info(
-                f"GitHub client initialized (token ...{str(pat)[-4:]}, "
+                f"GitHub client initialized ({identity}, "
                 f"allowed_repos={sorted(self.allowed_repos) or 'NONE - all requests will be denied'}, "
                 f"allow_writes={self.allow_writes}, allow_pr_merge={self.allow_pr_merge}, "
                 f"allow_workflow_dispatch={self.allow_workflow_dispatch}, "
@@ -142,7 +160,11 @@ class GitHubClient:
             kwargs = {}
             if self.base_url:
                 kwargs['base_url'] = self.base_url
-            self.gh = GitHub(TokenAuthStrategy(pat), timeout=self.timeout, **kwargs)
+            if self.auth_mode == 'app':
+                auth = AppInstallationAuthStrategy(str(app_id), str(private_key), int(installation_id))
+            else:
+                auth = TokenAuthStrategy(pat)
+            self.gh = GitHub(auth, timeout=self.timeout, **kwargs)
 
     @staticmethod
     def _parse_allowed_repos(raw: Any) -> Set[str]:
@@ -173,8 +195,9 @@ class GitHubClient:
     def check_available(self) -> None:
         if not self.available:
             raise GitHubToolError(
-                "GitHub tools are not configured: no PAT found. "
-                "Set {ENV}__TOOL__GITHUB__PAT in the environment."
+                "GitHub tools are not configured: no credentials found (a token, or app_id, "
+                "installation_id and app_private_key). In the resource service: "
+                "{ENV}__TOOL__GITHUB__PAT, or __APP_ID, __INSTALLATION_ID and __APP_PRIVATE_KEY."
             )
 
     def check_repo(self, owner: str, repo: str) -> str:

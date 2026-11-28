@@ -10,3 +10,8 @@
 .env.*.local
 
 planning
+
+# The library's build output (pyproject.toml)
+*.egg-info/
+/build/
+/dist/

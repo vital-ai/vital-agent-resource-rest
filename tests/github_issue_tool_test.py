@@ -19,9 +19,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 load_dotenv()
 
-from vital_agent_resource_app.tools.github.github_client import GitHubClient
-from vital_agent_resource_app.tools.github.github_issue_tool import GitHubIssueTool
-from vital_agent_resource_app.tools.github.issue_models import (
+from vital_agent_resource_tools.github.github_client import GitHubClient
+from vital_agent_resource_app.tools.github.adapters import GitHubIssueTool
+from vital_agent_resource_tools.github.issue_models import (
     GitHubIssueListInput, GitHubIssueGetInput, GitHubIssueCreateInput,
     GitHubIssueUpdateInput, GitHubIssueCloseInput, GitHubIssueReopenInput,
     GitHubIssueCommentListInput, GitHubIssueCommentCreateInput,
@@ -339,19 +339,19 @@ async def test_remove_labels_refresh_failure(number):
         operation='add_labels', owner=OWNER, repo=REPO, issue_number=number, labels=['bug']))
 
     # Break only the read-back, leaving the removal calls working.
-    from vital_agent_resource_app.tools.github.github_client import GitHubToolError
-    original = tool._issue_result
+    from vital_agent_resource_tools.github.github_client import GitHubToolError
+    original = tool.impl._issue_result
 
     async def failing_refresh(*args, **kwargs):
         raise GitHubToolError('simulated refresh failure', status_code=403)
 
-    tool._issue_result = failing_refresh
+    tool.impl._issue_result = failing_refresh
     try:
         out = await run(tool, GitHubIssueRemoveLabelsInput(
             operation='remove_labels', owner=OWNER, repo=REPO,
             issue_number=number, labels=['bug']))
     finally:
-        tool._issue_result = original
+        tool.impl._issue_result = original
 
     error = out.get('api_error') or ''
     check('refresh-only failure is not reported as "partially applied"',

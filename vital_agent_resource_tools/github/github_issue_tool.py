@@ -2,19 +2,16 @@ import logging
 import time
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from vital_agent_resource_app.tools.abstract_tool import AbstractTool
-from vital_agent_resource_app.tools.tool_request import ToolRequest
-from vital_agent_resource_app.tools.tool_response import ToolResponse
-from vital_agent_resource_app.tools.github.github_client import (
+from vital_agent_resource_tools.errors import UnsupportedInputError
+from vital_agent_resource_tools.github.github_client import (
     GitHubClient, GitHubToolError, rate_limit_remaining, has_next_page
 )
-from vital_agent_resource_app.services import redis_client
-from vital_agent_resource_app.services.idempotency import (
+from vital_agent_resource_tools.idempotency import (
     IdempotencyStore, build_key, build_marker
 )
-from vital_agent_resource_app.tools.github.issue_models import (
+from vital_agent_resource_tools.github.issue_models import (
     GitHubIssueListInput, GitHubIssueGetInput, GitHubIssueCreateInput,
     GitHubIssueUpdateInput, GitHubIssueCloseInput, GitHubIssueReopenInput,
     GitHubIssueCommentListInput, GitHubIssueCommentCreateInput,
@@ -45,16 +42,22 @@ def _parse_since(value: Optional[str]) -> Optional[datetime]:
         )
 
 
-class GitHubIssueTool(AbstractTool):
+class GitHubIssueTool:
     """GitHub issue operations.
 
     GitHub's REST API has no delete-issue endpoint, so `close_issue` is the
     delete-equivalent. Issue comments can be deleted outright.
     """
 
-    def __init__(self, config: dict, client: GitHubClient):
-        super().__init__(config or {})
+    def __init__(self, config: dict, client: GitHubClient,
+                 redis_provider: Optional[Callable[[], Any]] = None):
+        self.config = config or {}
         self.client = client
+        # Returns the caller's Redis client (plain or RedisCluster), or None when it has
+        # none. A callable rather than a client, so a caller that connects later, or
+        # reconnects, is read at the moment of use. Without one, idempotent creates fall
+        # back to unguarded (and say so in api_error).
+        self.redis_provider = redis_provider
         self._dispatch = {
             GitHubIssueListInput: self._list_issues,
             GitHubIssueGetInput: self._get_issue,
@@ -133,16 +136,18 @@ class GitHubIssueTool(AbstractTool):
             }
         ]
 
-    async def handle_tool_request(self, tool_request: ToolRequest) -> ToolResponse:
-        start_time = time.time()
+    async def run(self, validated_input):
+        """Run one operation and return its output model.
 
-        validated_input = tool_request.tool_input
+        Expected failures (config, the allowlist, the gates, GitHub API errors) come back as
+        output with api_error set, so a caller or an agent can read the reason. An input of
+        the wrong type raises UnsupportedInputError; anything unexpected is raised as is.
+        """
         handler = self._dispatch.get(type(validated_input))
 
         if handler is None:
-            return self._create_error_response(
-                f"Unsupported GitHub issue tool input type: {type(validated_input).__name__}",
-                start_time
+            raise UnsupportedInputError(
+                f"Unsupported GitHub issue tool input type: {type(validated_input).__name__}"
             )
 
         operation = getattr(validated_input, 'operation', 'unknown')
@@ -151,7 +156,7 @@ class GitHubIssueTool(AbstractTool):
         try:
             output = await handler(validated_input)
             self._log_output(output)
-            return self._create_success_response(output.model_dump(), start_time)
+            return output
         except GitHubToolError as e:
             # Expected failures (config, allowlist, gates, GitHub API errors) come
             # back as structured output so the agent can read the reason.
@@ -162,10 +167,10 @@ class GitHubIssueTool(AbstractTool):
                 api_error=e.message,
                 api_status_code=e.status_code
             )
-            return self._create_success_response(output.model_dump(), start_time)
+            return output
         except Exception as e:
             logger.error(f"GitHub issue tool error during {operation}: {e}")
-            return self._create_error_response(str(e), start_time)
+            raise
 
     # ------------------------------------------------------------------
     # Operations
@@ -328,8 +333,8 @@ class GitHubIssueTool(AbstractTool):
                 full_name, vi,
                 reason="the MemoryDB service is not configured or not reachable")
 
-        key = build_key(vi.owner, vi.repo, vi.idempotency_key)
-        marker = build_marker(vi.idempotency_key)
+        key = build_key(vi.owner, vi.repo, vi.idempotency_key, env=self.client.env)
+        marker = build_marker(vi.idempotency_key, env=self.client.env)
         request_id = uuid.uuid4().hex
 
         try:
@@ -479,7 +484,7 @@ class GitHubIssueTool(AbstractTool):
             )
 
         logger.warning(f"Idempotency: creating without a guard because {reason}")
-        marker = build_marker(vi.idempotency_key) if vi.idempotency_key else None
+        marker = build_marker(vi.idempotency_key, env=self.client.env) if vi.idempotency_key else None
         response = await self._post_issue(full_name, vi, marker=marker)
         return GitHubIssueToolOutput(
             operation='create_issue',
@@ -495,7 +500,7 @@ class GitHubIssueTool(AbstractTool):
         )
 
     def _idempotency_store(self) -> Optional[IdempotencyStore]:
-        client = redis_client.get_redis()
+        client = self.redis_provider() if self.redis_provider else None
         if client is None:
             return None
         return IdempotencyStore(
