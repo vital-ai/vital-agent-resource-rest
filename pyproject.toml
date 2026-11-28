@@ -18,7 +18,7 @@ authors = [{ name = "Vital AI" }]
 dependencies = ["pydantic>=2.5"]
 
 [project.optional-dependencies]
-github = ["githubkit>=0.11"]
+github = ["githubkit[auth-app]>=0.11"]   # auth-app: PyJWT and cryptography, for GitHub App credentials
 
 [project.urls]
 Repository = "https://github.com/vital-ai/vital-agent-resource-rest"
