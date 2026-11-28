@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field
 from typing import Any, Dict, List, Optional, Literal, Union
 
-from vital_agent_resource_app.tools.github.common_models import GitHubRepoBase, GitHubOutputBase
+from vital_agent_resource_tools.github.common_models import GitHubRepoBase, GitHubOutputBase
 
 
 # ---------------------------------------------------------------------------

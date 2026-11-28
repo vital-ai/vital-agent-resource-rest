@@ -65,19 +65,19 @@ from vital_agent_resource_app.tools.send_message.models import (
 from vital_agent_resource_app.tools.send_email.models import (
     EmailInput, EmailOutput
 )
-from vital_agent_resource_app.tools.github.issue_models import (
+from vital_agent_resource_tools.github.issue_models import (
     GitHubIssueToolInput, GitHubIssueToolOutput
 )
-from vital_agent_resource_app.tools.github.pr_models import (
+from vital_agent_resource_tools.github.pr_models import (
     GitHubPRToolInput, GitHubPRToolOutput
 )
-from vital_agent_resource_app.tools.github.actions_models import (
+from vital_agent_resource_tools.github.actions_models import (
     GitHubActionsToolInput, GitHubActionsToolOutput
 )
-from vital_agent_resource_app.tools.github.repo_models import (
+from vital_agent_resource_tools.github.repo_models import (
     GitHubRepoToolInput, GitHubRepoToolOutput
 )
-from vital_agent_resource_app.tools.github.code_models import (
+from vital_agent_resource_tools.github.code_models import (
     GitHubCodeToolInput, GitHubCodeToolOutput
 )
 from vital_agent_resource_app.tools.weather.weather_tool import WeatherTool
@@ -86,12 +86,12 @@ from vital_agent_resource_app.tools.serper_web_search.serper_web_search_tool imp
 from vital_agent_resource_app.tools.send_message.loop_lookup_tool import LoopLookupTool
 from vital_agent_resource_app.tools.send_message.send_loop_message_tool import LoopMessageTool
 from vital_agent_resource_app.tools.send_email.send_email_tool import SendEmailTool
-from vital_agent_resource_app.tools.github.github_client import GitHubClient
-from vital_agent_resource_app.tools.github.github_issue_tool import GitHubIssueTool
-from vital_agent_resource_app.tools.github.github_pr_tool import GitHubPRTool
-from vital_agent_resource_app.tools.github.github_actions_tool import GitHubActionsTool
-from vital_agent_resource_app.tools.github.github_repo_tool import GitHubRepoTool
-from vital_agent_resource_app.tools.github.github_code_tool import GitHubCodeTool
+from vital_agent_resource_tools.github.github_client import GitHubClient
+from vital_agent_resource_app.tools.github.adapters import GitHubIssueTool
+from vital_agent_resource_app.tools.github.adapters import GitHubPRTool
+from vital_agent_resource_app.tools.github.adapters import GitHubActionsTool
+from vital_agent_resource_app.tools.github.adapters import GitHubRepoTool
+from vital_agent_resource_app.tools.github.adapters import GitHubCodeTool
 
 # Import model modules to register tools
 from vital_agent_resource_app.tools.google_address_validation import models as address_models
@@ -101,6 +101,7 @@ from vital_agent_resource_app.tools.web_search import models as web_search_model
 from vital_agent_resource_app.tools.serper_web_search import models as serper_web_search_models
 from vital_agent_resource_app.tools.send_message import models as loop_lookup_models
 from vital_agent_resource_app.utils.env_config import EnvConfigLoader
+from vital_agent_resource_app.services import redis_client
 import functools
 from contextlib import asynccontextmanager
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -146,7 +147,9 @@ serper_web_search_config = get_tool_by_id(config, 'serper_web_search_tool')
 # Shared credential block for all github_* tools. There is deliberately no tool
 # registered under the name 'github_tool' -- it is one PAT and one repo
 # allowlist shared by the issue/PR/actions tools.
-github_config = get_tool_by_id(config, 'github_tool')
+github_config = dict(get_tool_by_id(config, 'github_tool') or {})
+# The library reads no environment variables: the idempotency namespace comes from here.
+github_config.setdefault('env', EnvConfigLoader.get_env())
 github_client = GitHubClient(github_config)
 
 
@@ -193,7 +196,7 @@ tool_registry.add_tool(
     tool_name=ToolName.github_issue_tool.value,
     input_model=GitHubIssueToolInput,
     output_model=GitHubIssueToolOutput,
-    tool_instance=GitHubIssueTool(github_config, github_client)
+    tool_instance=GitHubIssueTool(github_config, github_client, redis_provider=redis_client.get_redis)
 )
 
 tool_registry.add_tool(

@@ -20,32 +20,32 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vital_agent_resource_app.tools.github.github_issue_tool import (
+from vital_agent_resource_tools.github.github_issue_tool import (
     GitHubIssueTool, MAX_LIST_PAGES
 )
-from vital_agent_resource_app.tools.github.issue_models import (
+from vital_agent_resource_tools.github.issue_models import (
     GitHubIssueListInput, GitHubIssueCommentListInput, GitHubIssueSearchInput,
     GitHubIssueListLabelsInput, GitHubIssueListMilestonesInput,
     GitHubIssueListAssignableUsersInput, GitHubIssueFindByBodyInput
 )
-from vital_agent_resource_app.tools.github.github_pr_tool import GitHubPRTool
-from vital_agent_resource_app.tools.github.pr_models import (
+from vital_agent_resource_tools.github.github_pr_tool import GitHubPRTool
+from vital_agent_resource_tools.github.pr_models import (
     GitHubPRListInput, GitHubPRFilesInput, GitHubPRCommentListInput,
     GitHubPRReviewListInput
 )
-from vital_agent_resource_app.tools.github.github_actions_tool import GitHubActionsTool
-from vital_agent_resource_app.tools.github.actions_models import (
+from vital_agent_resource_tools.github.github_actions_tool import GitHubActionsTool
+from vital_agent_resource_tools.github.actions_models import (
     GitHubActionsListWorkflowsInput, GitHubActionsListRunsInput,
     GitHubActionsListJobsInput, GITHUB_ACTIONS_OPERATION_MODELS
 )
-from vital_agent_resource_app.tools.github.issue_models import (
+from vital_agent_resource_tools.github.issue_models import (
     GITHUB_ISSUE_OPERATION_MODELS
 )
-from vital_agent_resource_app.tools.github.pr_models import GITHUB_PR_OPERATION_MODELS
-from vital_agent_resource_app.tools.github.repo_models import (
+from vital_agent_resource_tools.github.pr_models import GITHUB_PR_OPERATION_MODELS
+from vital_agent_resource_tools.github.repo_models import (
     GITHUB_REPO_OPERATION_MODELS, GitHubListBranchesInput, GitHubListCommitsInput
 )
-from vital_agent_resource_app.tools.github.github_repo_tool import GitHubRepoTool
+from vital_agent_resource_tools.github.github_repo_tool import GitHubRepoTool
 
 PASSED = []
 FAILED = []

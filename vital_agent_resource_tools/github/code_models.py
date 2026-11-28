@@ -1,8 +1,8 @@
 from pydantic import BaseModel, Field, model_validator
 from typing import List, Optional, Literal, Union
 
-from vital_agent_resource_app.tools.github.common_models import GitHubRepoBase, GitHubOutputBase
-from vital_agent_resource_app.tools.github.repo_models import GitHubBranch
+from vital_agent_resource_tools.github.common_models import GitHubRepoBase, GitHubOutputBase
+from vital_agent_resource_tools.github.repo_models import GitHubBranch
 
 
 # ---------------------------------------------------------------------------

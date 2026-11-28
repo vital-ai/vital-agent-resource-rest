@@ -14,10 +14,10 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from vital_agent_resource_app.services import redis_client
-from vital_agent_resource_app.services.idempotency import build_key, build_marker
-from vital_agent_resource_app.tools.github.github_client import GitHubToolError
-from vital_agent_resource_app.tools.github.github_issue_tool import GitHubIssueTool
-from vital_agent_resource_app.tools.github.issue_models import GitHubIssueCreateInput
+from vital_agent_resource_tools.idempotency import build_key, build_marker
+from vital_agent_resource_tools.github.github_client import GitHubToolError
+from vital_agent_resource_tools.github.github_issue_tool import GitHubIssueTool
+from vital_agent_resource_tools.github.issue_models import GitHubIssueCreateInput
 
 PASSED, FAILED = [], []
 
@@ -73,6 +73,7 @@ class StubGitHubClient:
 
     def __init__(self, fail=None, existing=None):
         self.max_body_chars = 4000
+        self.env = None             # DEV
         self.idempotency_enabled = True
         self.idempotency_pending_ttl = 60
         self.idempotency_resolved_ttl = 2592000
@@ -123,7 +124,7 @@ class StubGitHubClient:
 
 def make_tool(**kw):
     client = StubGitHubClient(**kw)
-    return GitHubIssueTool({}, client), client
+    return GitHubIssueTool({}, client, redis_provider=redis_client.get_redis), client
 
 
 def create_input(key='evt-1', **kw):
@@ -149,9 +150,9 @@ async def test_live_race():
     from dotenv import load_dotenv
     load_dotenv()
     from vital_agent_resource_app.utils.env_config import EnvConfigLoader
-    from vital_agent_resource_app.services.idempotency import build_key as _bk
-    from vital_agent_resource_app.tools.github.github_client import GitHubClient
-    from vital_agent_resource_app.tools.github.issue_models import GitHubIssueCloseInput
+    from vital_agent_resource_tools.idempotency import build_key as _bk
+    from vital_agent_resource_tools.github.github_client import GitHubClient
+    from vital_agent_resource_tools.github.issue_models import GitHubIssueCloseInput
 
     owner, repo = _os.getenv('GITHUB_TEST_OWNER'), _os.getenv('GITHUB_TEST_REPO')
     mem = EnvConfigLoader.get_memorydb_config()
@@ -167,7 +168,7 @@ async def test_live_race():
 
     cfg = dict(EnvConfigLoader.get_tool_config('github_tool'))
     cfg['idempotency_pending_grace'] = '1'
-    tools = [GitHubIssueTool(cfg, GitHubClient(cfg)) for _ in range(4)]
+    tools = [GitHubIssueTool(cfg, GitHubClient(cfg), redis_provider=redis_client.get_redis) for _ in range(4)]
 
     ikey = f"race-{int(time.time())}"
     rkey = _bk(owner, repo, ikey)
@@ -320,7 +321,7 @@ async def main():
     # resolved key. Exercise the contended take-over directly, which is the case
     # that has to hold when they truly overlap.
     r2 = StubRedis()
-    from vital_agent_resource_app.services.idempotency import IdempotencyStore
+    from vital_agent_resource_tools.idempotency import IdempotencyStore
     store2 = IdempotencyStore(r2, pending_ttl=60, resolved_ttl=100)
     k2 = 'gh:idem:v1:o/r:contended'
     await r2.set(k2, 'pending:dead', px=60000)
@@ -388,40 +389,32 @@ async def main():
     check('and still creates nothing', not gh.creates, str(gh.creates))
 
     print("\n6. Environment isolation")
-    saved_env = os.environ.get('VITAL_ENV')
-    try:
-        os.environ['VITAL_ENV'] = 'PROD'
-        prod_key, prod_marker = build_key('o', 'r', 'evt-env'), build_marker('evt-env')
-        check('PROD keys keep the deployed format, so no reservation is orphaned',
-              prod_key.startswith('gh:idem:v1:o/r:'), prod_key)
-        check('PROD markers keep the deployed format, so filed issues still match',
-              prod_marker.startswith('<!-- idempotency-key: ') and ':' not in
-              prod_marker[len('<!-- idempotency-key: '):], prod_marker)
+    # The namespace is the caller's env (the library reads no environment variables).
+    prod_key, prod_marker = build_key('o', 'r', 'evt-env', env='PROD'), build_marker('evt-env', env='PROD')
+    check('PROD keys keep the deployed format, so no reservation is orphaned',
+          prod_key.startswith('gh:idem:v1:o/r:'), prod_key)
+    check('PROD markers keep the deployed format, so filed issues still match',
+          prod_marker.startswith('<!-- idempotency-key: ') and ':' not in
+          prod_marker[len('<!-- idempotency-key: '):], prod_marker)
 
-        os.environ['VITAL_ENV'] = 'DEV'
-        dev_key, dev_marker = build_key('o', 'r', 'evt-env'), build_marker('evt-env')
-        check('DEV keys are namespaced apart from PROD',
-              dev_key == f"dev:{prod_key}", dev_key)
-        check('DEV markers differ from PROD markers', dev_marker != prod_marker, dev_marker)
+    dev_key, dev_marker = build_key('o', 'r', 'evt-env', env='DEV'), build_marker('evt-env', env='DEV')
+    check('DEV keys are namespaced apart from PROD',
+          dev_key == f"dev:{prod_key}", dev_key)
+    check('DEV markers differ from PROD markers', dev_marker != prod_marker, dev_marker)
 
-        # A DEV request facing a PROD reservation for the same caller key must
-        # not see it: it reserves its own key and creates.
-        r = StubRedis(); redis_client._client = r
-        await r.set(prod_key, 'pending:prod-request', px=60000)
-        tool, gh = make_tool()
-        out = await tool._create_issue(create_input('evt-env'))
-        check('a PROD reservation does not block DEV', out.created is True,
-              str(out.api_error))
-        check('and DEV never touches the PROD key',
-              (await r.get(prod_key)) == 'pending:prod-request', str(await r.get(prod_key)))
-        check('the DEV issue carries the DEV marker',
-              dev_marker in (gh.bodies[0] or '') and prod_marker not in (gh.bodies[0] or ''),
-              str(gh.bodies[0]))
-    finally:
-        if saved_env is None:
-            os.environ.pop('VITAL_ENV', None)
-        else:
-            os.environ['VITAL_ENV'] = saved_env
+    # A DEV request facing a PROD reservation for the same caller key must
+    # not see it: it reserves its own key and creates.
+    r = StubRedis(); redis_client._client = r
+    await r.set(prod_key, 'pending:prod-request', px=60000)
+    tool, gh = make_tool()
+    out = await tool._create_issue(create_input('evt-env'))
+    check('a PROD reservation does not block DEV', out.created is True,
+          str(out.api_error))
+    check('and DEV never touches the PROD key',
+          (await r.get(prod_key)) == 'pending:prod-request', str(await r.get(prod_key)))
+    check('the DEV issue carries the DEV marker',
+          dev_marker in (gh.bodies[0] or '') and prod_marker not in (gh.bodies[0] or ''),
+          str(gh.bodies[0]))
 
     await test_live_race()
 

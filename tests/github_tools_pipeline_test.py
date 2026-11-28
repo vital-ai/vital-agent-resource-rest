@@ -336,8 +336,12 @@ def test_pagination_no_gaps():
     # discard records the next request would otherwise skip past. Derive the step
     # budget from the data: this repository accumulates test issues, and a fixed
     # cap silently turns "ran out of steps" into "missed issues".
+    # A call can re-read a partly consumed page (next_page points back at it, by design),
+    # so it may add fewer than per_call new issues; one call per issue is the bound that
+    # holds as the sandbox fills up (2026-11-28: //per_call ran out at ~200 issues and
+    # ~80 pull requests, on the code before and after the library move alike).
     per_call = 2
-    budget = (len(expected) // per_call) + 10
+    budget = len(expected) + 10
     seen = set()
     page = None
     visited = []

@@ -1,0 +1,30 @@
+# Builds the library only (vital_agent_resource_tools). The service (vital_agent_resource_app)
+# is not packaged: it runs from this repo's image, importing the library from the same tree,
+# so the service always runs the library at the same commit (planning_starsign.ai/76 §5).
+
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vital-agent-resource-tools"
+dynamic = ["version"]
+description = "Tools for AI agents as an importable library: GitHub issues, pull requests, Actions, repository reads and code writes, with a fail-closed repo allowlist, write gates and idempotent issue creation."
+readme = "vital_agent_resource_tools/README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Vital AI" }]
+dependencies = ["pydantic>=2.5"]
+
+[project.optional-dependencies]
+github = ["githubkit>=0.11"]
+
+[project.urls]
+Repository = "https://github.com/vital-ai/vital-agent-resource-rest"
+
+[tool.setuptools.dynamic]
+version = { attr = "vital_agent_resource_tools.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["vital_agent_resource_tools*"]

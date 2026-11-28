@@ -3,14 +3,12 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
-from vital_agent_resource_app.tools.abstract_tool import AbstractTool
-from vital_agent_resource_app.tools.tool_request import ToolRequest
-from vital_agent_resource_app.tools.tool_response import ToolResponse
-from vital_agent_resource_app.tools.github.github_client import (
+from vital_agent_resource_tools.errors import UnsupportedInputError
+from vital_agent_resource_tools.github.github_client import (
     GitHubClient, GitHubToolError, rate_limit_remaining
 )
-from vital_agent_resource_app.tools.github.repo_models import GitHubBranch
-from vital_agent_resource_app.tools.github.code_models import (
+from vital_agent_resource_tools.github.repo_models import GitHubBranch
+from vital_agent_resource_tools.github.code_models import (
     GitHubCreateBranchInput, GitHubWriteFileInput, GitHubMergeInput,
     GitHubDeleteBranchInput, GitHubDeleteFileInput, GitHubWriteFilesInput,
     GitHubWriteResult, GitHubMergeResult, GitHubDeleteResult, GitHubCommitResult,
@@ -20,7 +18,7 @@ from vital_agent_resource_app.tools.github.code_models import (
 logger = logging.getLogger("VitalAgentContainerLogger")
 
 
-class GitHubCodeTool(AbstractTool):
+class GitHubCodeTool:
     """Operations that change repository code.
 
     Split out from github_repo_tool and github_pr_tool deliberately. Those are
@@ -42,7 +40,7 @@ class GitHubCodeTool(AbstractTool):
     """
 
     def __init__(self, config: dict, client: GitHubClient):
-        super().__init__(config or {})
+        self.config = config or {}
         self.client = client
         self._dispatch = {
             GitHubCreateBranchInput: self._create_branch,
@@ -89,16 +87,18 @@ class GitHubCodeTool(AbstractTool):
             }
         ]
 
-    async def handle_tool_request(self, tool_request: ToolRequest) -> ToolResponse:
-        start_time = time.time()
+    async def run(self, validated_input):
+        """Run one operation and return its output model.
 
-        validated_input = tool_request.tool_input
+        Expected failures (config, the allowlist, the gates, GitHub API errors) come back as
+        output with api_error set, so a caller or an agent can read the reason. An input of
+        the wrong type raises UnsupportedInputError; anything unexpected is raised as is.
+        """
         handler = self._dispatch.get(type(validated_input))
 
         if handler is None:
-            return self._create_error_response(
-                f"Unsupported GitHub code tool input type: {type(validated_input).__name__}",
-                start_time
+            raise UnsupportedInputError(
+                f"Unsupported GitHub code tool input type: {type(validated_input).__name__}"
             )
 
         operation = getattr(validated_input, 'operation', 'unknown')
@@ -107,7 +107,7 @@ class GitHubCodeTool(AbstractTool):
         try:
             output = await handler(validated_input)
             self._log_output(output)
-            return self._create_success_response(output.model_dump(), start_time)
+            return output
         except GitHubToolError as e:
             logger.warning(f"GitHub code tool rejected {operation}: {e.message}")
             output = GitHubCodeToolOutput(
@@ -116,10 +116,10 @@ class GitHubCodeTool(AbstractTool):
                 api_error=e.message,
                 api_status_code=e.status_code
             )
-            return self._create_success_response(output.model_dump(), start_time)
+            return output
         except Exception as e:
             logger.error(f"GitHub code tool error during {operation}: {e}")
-            return self._create_error_response(str(e), start_time)
+            raise
 
     # ------------------------------------------------------------------
     # Operations
