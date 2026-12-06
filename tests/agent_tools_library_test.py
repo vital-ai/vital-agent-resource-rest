@@ -191,6 +191,12 @@ async def test_maps():
           and p.price_level == 2 and p.open_now is True and p.rating_count == 210, str(out.places))
     check("the SKU reported", out.cost and out.cost.sku == "text_search_enterprise")
 
+    rec = Recorder((200, {"places": [{"id": "ChIJ0000000000abc", "location": {"latitude": 1, "longitude": 2},
+                                      "formattedAddress": "Rossio, Lisboa"}]}))
+    out = await GoogleMaps({"api_key": "g"}, rec.client()).find_places(FindPlacesInput(query="Rossio", detail="ids"))
+    check("ids only: the Essentials mask and SKU", rec.requests[0].headers["X-Goog-FieldMask"] ==
+          "places.id,places.location,places.formattedAddress" and out.cost.sku == "text_search_essentials"
+          and out.places[0].address == "Rossio, Lisboa", str(out))
     rec = Recorder((200, PLACES))
     await GoogleMaps({"api_key": "g"}, rec.client()).find_places(FindPlacesInput(query="ramen", near="Shibuya"))
     check("a place name goes into the text query", json.loads(rec.requests[0].content)["textQuery"] == "ramen near Shibuya")
