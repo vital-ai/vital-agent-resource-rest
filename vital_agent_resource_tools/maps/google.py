@@ -31,6 +31,9 @@ ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 TEXT_SEARCH_FIELDS = ("places.id", "places.displayName", "places.shortFormattedAddress", "places.location",
                       "places.primaryType", "places.googleMapsUri", "places.rating", "places.userRatingCount",
                       "places.priceLevel", "places.currentOpeningHours.openNow")
+#: Resolving a place a member named (directions' ends, planning_chat.ai 20 §5.5): its id and position only, so the
+#: Essentials tier, about a seventh of the full search's price
+RESOLVE_FIELDS = ("places.id", "places.location", "places.formattedAddress")
 DETAILS_FIELDS = ("id", "displayName", "shortFormattedAddress", "location", "primaryType", "googleMapsUri", "rating",
                   "userRatingCount", "priceLevel", "currentOpeningHours.openNow",
                   "regularOpeningHours.weekdayDescriptions", "nationalPhoneNumber", "websiteUri")
@@ -70,6 +73,7 @@ class FindPlacesInput(BaseModel):
     max_results: int = Field(5, ge=1, le=10)
     language: Optional[str] = None
     region: Optional[str] = Field(None, pattern=r"^[A-Za-z]{2}$")
+    detail: Literal["full", "ids"] = "full"     # ids: id, position and address only (RESOLVE_FIELDS, Essentials)
 
 
 class PlaceSummary(BaseModel):
@@ -162,7 +166,7 @@ class DirectionsOutput(BaseModel):
 def _summary(p: dict, cls=PlaceSummary, **extra) -> PlaceSummary:
     loc = p.get("location") or {}
     return cls(place_id=p["id"], name=(p.get("displayName") or {}).get("text") or "",
-               address=p.get("shortFormattedAddress"), latitude=loc.get("latitude"), longitude=loc.get("longitude"),
+               address=p.get("shortFormattedAddress") or p.get("formattedAddress"), latitude=loc.get("latitude"), longitude=loc.get("longitude"),
                primary_type=p.get("primaryType"), rating=p.get("rating"), rating_count=p.get("userRatingCount"),
                price_level=PRICE_LEVEL.get(p.get("priceLevel") or ""),
                open_now=(p.get("currentOpeningHours") or {}).get("openNow"), maps_url=p.get("googleMapsUri"), **extra)
@@ -204,10 +208,11 @@ class GoogleMaps:
             body["languageCode"] = inp.language
         if inp.region:
             body["regionCode"] = inp.region.upper()
-        cost = Cost(provider="google-maps", sku=f"text_search_{tier(TEXT_SEARCH_FIELDS)}")
+        fields = RESOLVE_FIELDS if inp.detail == "ids" else TEXT_SEARCH_FIELDS
+        cost = Cost(provider="google-maps", sku=f"text_search_{tier(fields)}")
         try:
             data = (await request(self.client, "POST", TEXT_SEARCH_URL, provider="google-places", timeout=self.timeout,
-                                  breaker=self.breaker, json=body, headers=self._headers(TEXT_SEARCH_FIELDS))).json()
+                                  breaker=self.breaker, json=body, headers=self._headers(fields))).json()
         except ProviderError as e:
             return PlacesOutput(error=str(e), cost=cost if e.status == 400 else None)
         except ValueError:
