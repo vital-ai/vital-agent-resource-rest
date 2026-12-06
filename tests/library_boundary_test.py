@@ -69,6 +69,7 @@ def main():
         "import vital_agent_resource_tools, vital_agent_resource_tools.idempotency\n"
         "from vital_agent_resource_tools.github import (github_client, github_issue_tool, github_pr_tool,\n"
         "    github_actions_tool, github_repo_tool, github_code_tool)\n"
+        "from vital_agent_resource_tools import http, search, weather, maps, rates\n"
         "print('ok')\n"
     )
     r = subprocess.run([sys.executable, "-I", "-c", code], cwd="/", capture_output=True, text=True)
