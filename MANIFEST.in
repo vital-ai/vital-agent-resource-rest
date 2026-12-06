@@ -1,6 +1,7 @@
 # The library's sdist: the package, its README, the licence and pyproject.toml only.
 prune tests
 prune vital_agent_resource_app
+prune vital_agent_tools_lambda
 prune planning
 prune docs
 prune scripts
