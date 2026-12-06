@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vital-agent-resource-tools"
 dynamic = ["version"]
-description = "Tools for AI agents as an importable library: GitHub issues, pull requests, Actions, repository reads and code writes, with a fail-closed repo allowlist, write gates and idempotent issue creation."
+description = "Tools for AI agents as an importable library: GitHub issues, pull requests, Actions, repository reads and code writes (fail-closed repo allowlist, write gates, idempotent issue creation); web search, weather, places and directions, and currency rates as async clients."
 readme = "vital_agent_resource_tools/README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -19,6 +19,12 @@ dependencies = ["pydantic>=2.5"]
 
 [project.optional-dependencies]
 github = ["githubkit[auth-app]>=0.11"]   # auth-app: PyJWT and cryptography, for GitHub App credentials
+# agents' tools (planning_chat.ai 20 §2a.2 in vital-collab): async clients to outside services, run in Lambda
+search = ["httpx>=0.27"]
+weather = ["httpx>=0.27"]
+maps = ["httpx>=0.27"]
+rates = ["httpx>=0.27"]
+agent-tools = ["httpx>=0.27"]            # all four
 
 [project.urls]
 Repository = "https://github.com/vital-ai/vital-agent-resource-rest"

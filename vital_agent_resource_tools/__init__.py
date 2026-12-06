@@ -6,4 +6,4 @@ FastAPI or the service's config loader; configuration and clients are passed in,
 read from the environment; each tool's dependencies are an optional extra.
 """
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"

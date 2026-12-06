@@ -49,6 +49,39 @@ if out.api_error:
 - **Errors:** GitHub's expected failures (config, allowlist, gates, API errors, rate limits) are returned as
   output with `api_error` set; an input of the wrong type raises `UnsupportedInputError`.
 
+## Agents' tools: search, weather, maps, rates
+
+Async clients to outside services, for agents' tool calls run in Lambda functions (planning_chat.ai 20 in
+vital-collab). Each takes its config and, optionally, an `httpx.AsyncClient` and a circuit breaker; each returns an
+output with `error` set on an expected failure, and a `cost` (provider, SKU, units) for the caller to price.
+
+```
+pip install "vital-agent-resource-tools[agent-tools]"     # or [search], [weather], [maps], [rates]
+```
+
+| Module | Provider | Calls |
+|---|---|---|
+| `search.SerperSearch` | Serper (Google results) | `search(SearchInput)`: web or news, recency, country, language |
+| `weather.OpenMeteo` | Open-Meteo (customer hosts with an `api_key`, free hosts without) | `geocode(name, country, language)`, `forecast(WeatherInput)` in metric or imperial |
+| `maps.GoogleMaps` | Places API (New), Routes API | `find_places(FindPlacesInput)`, `place_details(place_id)`, `directions(DirectionsInput)` |
+| `rates.EcbRates` | ECB daily reference rates | `convert(amount, from, to)`, cached in memory |
+
+```python
+from vital_agent_resource_tools.search import SerperSearch, SearchInput
+
+search = SerperSearch({"api_key": key})
+out = await search.search(SearchInput(query="ferry times Lisbon", country="pt", language="en"))
+if out.error:
+    ...                                   # timeouts, 5xx and 429 are retryable; the breaker skips a provider that's down
+```
+
+- **Shared behaviour** (`http.py`): a timeout per call, one retry on a timeout, a connection error or a 5xx, no retry
+  on a 4xx or 429, and a breaker per provider (3 failures in a minute open it for 5 minutes). Logs carry the provider,
+  status and time only, never a query, place or result.
+- **Google's field masks** are constants, since they set the price tier; each call reports its SKU. Places content
+  may not be stored beyond the place ID.
+- Tests: `tests/agent_tools_library_test.py` (offline, httpx's mock transport).
+
 ## Rules for the library
 
 Nothing in it imports the service, FastAPI or the service's config loader; it reads no environment variables
